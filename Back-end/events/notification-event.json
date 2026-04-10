@@ -1,0 +1,7 @@
+{
+  "source": "lambda.pdf-generator",
+  "detail-type": "PDF Generated",
+  "detail": {
+    "report_id": "sample-report-123"
+  }
+}

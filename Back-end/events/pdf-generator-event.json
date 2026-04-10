@@ -1,0 +1,7 @@
+{
+  "source": "lambda.report-generator",
+  "detail-type": "Report Generated",
+  "detail": {
+    "report_id": "sample-report-123"
+  }
+}

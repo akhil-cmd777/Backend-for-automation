@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SAM template for cybersecurity automation platform with EventBridge schedule.
+
+Globals:
+  Function:
+    Runtime: python3.11
+    Timeout: 30
+    MemorySize: 512
+    Environment:
+      Variables:
+        AWS_REGION: !Ref AWS::Region
+        DYNAMODB_TABLE: cybersecurity-reports
+        S3_BUCKET: cybersecurity-pdfs
+        SES_FROM_EMAIL: noreply@example.com
+        TWILIO_ACCOUNT_SID: ''
+        TWILIO_AUTH_TOKEN: ''
+        WHATSAPP_NUMBER: ''
+        NOTIFICATION_EMAIL: admin@example.com
+        NOTIFICATION_PHONE: +1234567890
+        JWT_SECRET: your_jwt_secret_here
+        JWT_ALGORITHM: HS256
+        JWT_ACCESS_TOKEN_EXPIRE_MINUTES: '60'
+        ADMIN_USERNAME: admin
+        ADMIN_PASSWORD: changeme
+        PDF_GENERATOR_FUNCTION: !Ref PdfGeneratorFunction
+        NOTIFICATION_FUNCTION_NAME: !Ref NotificationFunction
+
+Resources:
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: cybersecurity-api
+      Handler: main.handler
+      CodeUri: api/
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Scan
+                - dynamodb:Query
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DYNAMODB_TABLE}
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource:
+                - !GetAtt PdfGeneratorFunction.Arn
+                - !GetAtt NotificationFunction.Arn
+      Events:
+        ProxyApi:
+          Type: Api
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+
+  ReportGeneratorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: report-generator
+      Handler: main.lambda_handler
+      CodeUri: report-generator/
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Scan
+                - dynamodb:Query
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DYNAMODB_TABLE}
+            - Effect: Allow
+              Action:
+                - lambda:InvokeFunction
+              Resource: !GetAtt PdfGeneratorFunction.Arn
+      Events:
+        DailyReportSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 0 * * ? *)
+            Name: daily-report-generator
+            Description: Trigger report-generator every 24 hours at midnight UTC
+            Enabled: true
+
+  PdfGeneratorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: pdf-generator
+      Handler: main.lambda_handler
+      CodeUri: pdf-generator/
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Scan
+                - dynamodb:Query
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DYNAMODB_TABLE}
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:PutObjectAcl
+              Resource: !Sub arn:aws:s3:::${S3_BUCKET}/*
+
+  NotificationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: notification
+      Handler: main.lambda_handler
+      CodeUri: notification/
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Scan
+                - dynamodb:Query
+              Resource: !Sub arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DYNAMODB_TABLE}
+
+Outputs:
+  ApiEndpoint:
+    Description: REST API endpoint
+    Value: !Sub https://${ApiFunction}.execute-api.${AWS::Region}.amazonaws.com/Prod/
